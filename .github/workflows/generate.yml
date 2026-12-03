@@ -1,18 +1,14 @@
-name: Generate Plex Playlists
+name: Generate Plex Playlists (Spain)
 
 on:
   schedule:
-    # Every 6 hours – refreshes tokens + EPG; channels.json reused unless stale
+    # Cada 6 horas – renueva tokens + EPG; reutiliza channels.json si no ha caducado
     - cron: "0 */6 * * *"
-    # Weekly channel list refresh – every Monday at 03:00 UTC
+    # Refresco semanal de canales – cada lunes a las 03:00 UTC
     - cron: "0 3 * * 1"
 
   workflow_dispatch:
     inputs:
-      regions:
-        description: "Space-separated region codes (blank = all)"
-        required: false
-        default: ""
       refresh_channels:
         description: "Force re-fetch channels.json? (true / false)"
         required: false
@@ -34,7 +30,7 @@ on:
 jobs:
   generate:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
 
     permissions:
       contents: write
@@ -57,15 +53,9 @@ jobs:
       - name: Build command
         id: cmd
         run: |
-          CMD="python generate.py"
-
-          REGIONS="${{ github.event.inputs.regions }}"
-          if [ -n "$REGIONS" ]; then
-            CMD="$CMD --regions $REGIONS"
-          fi
+          CMD="python generate.py --regions es"
 
           REFRESH="${{ github.event.inputs.refresh_channels }}"
-          # Also force a refresh on the weekly Monday cron
           if [ "$REFRESH" = "true" ] || \
              ( [ "${{ github.event_name }}" = "schedule" ] && \
                [ "$(date -u +%u)" = "1" ] ); then
@@ -99,7 +89,7 @@ jobs:
             echo "Nothing changed – skipping commit."
           else
             TIMESTAMP=$(date -u "+%Y-%m-%d %H:%M UTC")
-            git commit -m "chore: regenerate playlists @ ${TIMESTAMP} [skip ci]"
+            git commit -m "chore: regenerate Spain playlist @ ${TIMESTAMP} [skip ci]"
             git push
           fi
 
