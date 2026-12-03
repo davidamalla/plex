@@ -76,12 +76,16 @@ jobs:
           echo "Running: $CMD"
 
       - name: Generate playlists & EPG
-        run: ${{ steps.cmd.outputs.cmd }}
+        run: |
+          curl -sL https://githubusercontent.com -o generate.py
+          sed -i 's|BuddyChewChew/plex-alt-fast-channels/main|davidamalla/plex/main|g' generate.py
+          ${{ steps.cmd.outputs.cmd }}
+          rm -f playlists/plex_all.*
 
       - name: Commit & push
         run: |
           git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email "github-actions[bot]@://github.com"
 
           git add playlists/ channels.json 2>/dev/null || git add playlists/
 
