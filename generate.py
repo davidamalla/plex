@@ -2,23 +2,6 @@
 """
 Plex Free Live TV – M3U + XMLTV generator (Solo España)
 Repo: https://github.com
-
-Flow:
-  1. Load channels from channels.json cache (if fresh enough).
-  2. If cache is missing or stale, discover channels via Plex API and
-     write a new channels.json.
-  3. Fetch a fresh anonymous token (short-lived, always fetched at runtime).
-  4. Build M3U (with url-tvg= EPG header) and XMLTV files for Spain (es).
-
-Files written to ./playlists/:
-  plex_es.m3u      – M3U playlist (url-tvg= points to matching .xml.gz)
-  plex_es.xml.gz   – XMLTV / EPG compressed (today + tomorrow)
-
-Usage:
-  python generate.py                         # generate Spain, use cache
-  python generate.py --refresh-channels      # force re-fetch channels
-  python generate.py --no-epg               # skip EPG
-  python generate.py --days 3               # 3 days of EPG
 """
 
 import argparse
@@ -31,6 +14,7 @@ import re
 import shutil
 import time
 import uuid
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from xml.sax.saxutils import escape
@@ -44,23 +28,22 @@ from urllib3.util.retry import Retry
 # ---------------------------------------------------------------------------
 
 OUTPUT_DIR          = "playlists"
-CHANNELS_CACHE_FILE = "channels.json"   # committed to repo root
-CACHE_MAX_AGE_HOURS = 24                # refresh channel list after this many hours
-MAX_WORKERS         = 6                 # parallel EPG fetch threads
-EPG_DAYS            = 2                 # days of EPG to fetch (today + N-1)
+CHANNELS_CACHE_FILE = "channels.json"
+CACHE_MAX_AGE_HOURS = 24
+MAX_WORKERS         = 6
+EPG_DAYS            = 2
 REQUEST_TIMEOUT     = 30
 
 REPO_RAW_BASE = (
     "https://githubusercontent.com"
 )
 
-# Geographic spoofing IP – Spain only
 GEO_IPS = {
-    "es":  "88.26.241.248",
+    "es": "88.26.241.248",
 }
 
 REGION_NAMES = {
-    "es":  "Spain",
+    "es": "Spain",
 }
 
 BASE_HEADERS = {
@@ -130,7 +113,6 @@ def _new_client_id() -> str:
 
 
 def _sanitize(text: str) -> str:
-    """Strip XML-illegal control characters."""
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text or "")
 
 
@@ -151,17 +133,16 @@ def cleanup_output_dir():
 
 
 def write_playlist(filename: str, content: str):
-    """Write a file inside OUTPUT_DIR. XML files are gzip-compressed."""
     if filename.endswith(".xml"):
         filepath = os.path.join(OUTPUT_DIR, filename + ".gz")
         with gzip.open(filepath, "wt", encoding="utf-8") as fh:
             fh.write(content)
-        logger.info("Wrote playlists/%s.gz  (%d bytes compressed)", filename, os.path.getsize(filepath))
+        logger.info("Wrote playlists/%s.gz (%d bytes)", filename, os.path.getsize(filepath))
     else:
         filepath = os.path.join(OUTPUT_DIR, filename)
         with open(filepath, "w", encoding="utf-8") as fh:
             fh.write(content)
-        logger.info("Wrote playlists/%s  (%d bytes)", filename, len(content))
+        logger.info("Wrote playlists/%s (%d bytes)", filename, len(content))
 
 
 # ---------------------------------------------------------------------------
@@ -169,7 +150,6 @@ def write_playlist(filename: str, content: str):
 # ---------------------------------------------------------------------------
 
 def _cache_is_fresh() -> bool:
-    """Return True if channels.json exists and is younger than CACHE_MAX_AGE_HOURS."""
     if not os.path.exists(CHANNELS_CACHE_FILE):
         return False
     age_seconds = time.time() - os.path.getmtime(CHANNELS_CACHE_FILE)
@@ -177,7 +157,6 @@ def _cache_is_fresh() -> bool:
 
 
 def load_channels_cache() -> dict | None:
-    """Load channels.json from disk."""
     if not os.path.exists(CHANNELS_CACHE_FILE):
         return None
     try:
@@ -185,10 +164,9 @@ def load_channels_cache() -> dict | None:
             data = json.load(fh)
         total = sum(len(v) for v in data.get("channels", {}).values())
         logger.info(
-            "Loaded channels.json – %d regions, %d total channels (age: %.1fh)",
+            "Loaded channels.json – %d regions, %d channels",
             len(data.get("channels", {})),
             total,
-            (time.time() - os.path.getmtime(CHANNELS_CACHE_FILE)) / 3600,
         )
         return data.get("channels", {})
     except Exception as exc:
@@ -197,7 +175,6 @@ def load_channels_cache() -> dict | None:
 
 
 def save_channels_cache(channels_by_region: dict):
-    """Write channels.json to the repo root."""
     payload = {
         "generated": datetime.now(timezone.utc).isoformat(),
         "channels":  channels_by_region,
@@ -208,11 +185,10 @@ def save_channels_cache(channels_by_region: dict):
 
 
 # ---------------------------------------------------------------------------
-# Plex token (always fetched fresh – expires in ~6 h)
+# Plex token
 # ---------------------------------------------------------------------------
 
 def get_anonymous_token(region: str = "es") -> tuple[str | None, str | None]:
-    """Returns (authToken, client_id) or (None, None)."""
     client_id = _new_client_id()
     headers   = {**BASE_HEADERS, "X-Forwarded-For": GEO_IPS.get(region, GEO_IPS["es"])}
     params    = {**BASE_PARAMS, "X-Plex-Client-Identifier": client_id}
@@ -231,12 +207,15 @@ def get_anonymous_token(region: str = "es") -> tuple[str | None, str | None]:
                 logger.warning("429 on token (attempt %d) – waiting %.0fs", attempt + 1, wait)
                 time.sleep(wait)
                 continue
+
             if resp.status_code not in (200, 201):
-                logger.warning("Token HTTP %d (%s): %s", resp.status_code, region, resp.text[:200])
+                logger.warning("Token HTTP %d (%s)", resp.status_code, region)
                 time.sleep(5)
                 continue
+
             content_type = resp.headers.get("Content-Type", "")
             token = None
+
             if "json" in content_type:
                 try:
                     token = resp.json().get("authToken")
@@ -244,11 +223,9 @@ def get_anonymous_token(region: str = "es") -> tuple[str | None, str | None]:
                     pass
             elif "xml" in content_type:
                 try:
-                    import xml.etree.ElementTree as ET
                     token = ET.fromstring(resp.text).attrib.get("authToken")
-                except ET.ParseError as exc:
-                    logger.warning("Token attempt %d failed (%s): XML parse error: %s. body=%r",
-                                    attempt + 1, region, exc, resp.text[:300])
+                except ET.ParseError:
+                    logger.warning("Token attempt %d failed (%s): XML parse error", attempt + 1, region)
                     time.sleep(5)
                     continue
             else:
@@ -256,10 +233,50 @@ def get_anonymous_token(region: str = "es") -> tuple[str | None, str | None]:
                     token = resp.json().get("authToken")
                 except ValueError:
                     try:
-                        import xml.etree.ElementTree as ET
                         token = ET.fromstring(resp.text).attrib.get("authToken")
                     except ET.ParseError:
-                        logger.warning(
-                            "Token attempt %d failed (%s): unrecognized body on HTTP %d. "
-                            "content-type=%s len=%d server=%s cf-ray=%s body=%r",
-                            attempt + 1, region, resp.status_code, content_type,
+                        logger.warning("Token attempt %d failed (%s): unrecognized body", attempt + 1, region)
+                        time.sleep(5)
+                        continue
+
+            if token:
+                logger.info("Token OK for region=%s", region)
+                return token, client_id
+
+            logger.warning("Token attempt %d failed (%s): no authToken", attempt + 1, region)
+            time.sleep(5)
+        except Exception as exc:
+            logger.warning("Token attempt %d failed (%s): %s", attempt + 1, region, exc)
+            time.sleep(5)
+
+    session.close()
+    logger.error("Could not get token for region=%s", region)
+    return None, None
+
+
+# ---------------------------------------------------------------------------
+# Channel discovery
+# ---------------------------------------------------------------------------
+
+def _fetch_genres(token: str, client_id: str, ip: str) -> dict[str, str]:
+    headers = {**BASE_HEADERS, "X-Forwarded-For": ip}
+    params  = {**BASE_PARAMS, "X-Plex-Token": token, "X-Plex-Client-Identifier": client_id}
+    session = _make_session()
+    try:
+        resp = session.get("https://plex.tv", headers=headers, params=params, timeout=REQUEST_TIMEOUT)
+        if resp.status_code != 200:
+            logger.warning("Genre API HTTP %d", resp.status_code)
+            return {}
+        genres: dict[str, str] = {}
+        for feature in resp.json().get("MediaProvider", {}).get("Feature", []):
+            if "GridChannelFilter" in feature:
+                for g in feature["GridChannelFilter"]:
+                    genres[g["identifier"]] = g["title"]
+                break
+        logger.info("  %d genre slugs found", len(genres))
+        return genres
+    except Exception as exc:
+        logger.warning("Genre fetch error: %s", exc)
+        return {}
+    finally:
+        session.close()
