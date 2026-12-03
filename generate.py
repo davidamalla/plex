@@ -202,6 +202,7 @@ def get_anonymous_token(region: str = "es") -> tuple[str | None, str | None]:
                 params=params,
                 timeout=15,
             )
+
             if resp.status_code == 429:
                 wait = (2 ** attempt) * 10 + random.uniform(0, 5)
                 logger.warning("429 on token (attempt %d) – waiting %.0fs", attempt + 1, wait)
