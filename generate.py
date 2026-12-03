@@ -513,3 +513,152 @@ def _parse_video_from_json(video: dict, grid_key: str) -> str | None:
         elif episode:
             p += f'<episode-num system="onscreen">E{episode}</episode-num>'
         if content_rating:
+            p += f'<rating><value>{content_rating}</value></rating>'
+        p += '</programme>'
+        programmes.append(p)
+
+    return "\n".join(programmes) if programmes else None
+
+
+def _fetch_epg_for_channel(channel: dict, date_str: str, token: str, client_id: str, ip: str) -> str | None:
+    grid_key = channel["gridKey"]
+
+    headers = {
+        **BASE_HEADERS,
+        "Accept":                   "application/json",
+        "X-Forwarded-For":          ip,
+        "x-plex-client-identifier": client_id,
+        "x-plex-platform-version":  "132.0",
+        "x-plex-provider-version":  "7.2",
+        "x-plex-token":             token,
+        "x-plex-version":           "4.145.1",
+    }
+    params = {"channelGridKey": grid_key, "date": date_str}
+
+    session = _make_session(retries=3, backoff=2.0)
+    try:
+        resp = session.get("https://plex.tv", headers=headers, params=params, timeout=REQUEST_TIMEOUT)
+        if resp.status_code != 200:
+            return None
+
+        raw = resp.text.strip()
+        if not raw:
+            return None
+
+        ct = resp.headers.get("Content-Type", "")
+
+        if "json" in ct or raw.startswith("{"):
+            try:
+                data   = resp.json()
+                mc     = data.get("MediaContainer", {})
+                videos = mc.get("Metadata", []) or mc.get("Video", [])
+            except Exception:
+                videos = []
+            parts = [p for v in videos for p in [_parse_video_from_json(v, grid_key)] if p]
+            return "\n".join(parts) if parts else None
+
+        try:
+            root   = ET.fromstring(raw)
+            videos = root.findall(".//Video")
+        except ET.ParseError:
+            return None
+        parts = [p for v in videos for p in [_parse_video_to_programme(v, grid_key)] if p]
+        return "\n".join(parts) if parts else None
+
+    except Exception as exc:
+        logger.debug("EPG fetch error for %s/%s: %s", grid_key, date_str, exc)
+        return None
+    finally:
+        session.close()
+
+
+def build_epg(channels: dict[str, dict], token: str, client_id: str, region: str, days: int = EPG_DAYS) -> str:
+    ip    = GEO_IPS.get(region, GEO_IPS["es"])
+    today = datetime.now(timezone.utc)
+    dates = [(today + timedelta(days=d)).strftime("%Y-%m-%d") for d in range(days)]
+
+    channel_xml: list[str] = []
+    for gk, ch in channels.items():
+        name = escape(_sanitize(ch.get("name", gk)))
+        logo = escape(ch.get("logo", ""))
+        block = f'  <channel id="{gk}">\n    <display-name>{name}</display-name>\n'
+        if logo:
+            block += f'    <icon src="{logo}" />\n'
+        block += "  </channel>\n"
+        channel_xml.append(block)
+
+    tasks = [(ch, date) for ch in channels.values() for date in dates]
+    logger.info("  Fetching EPG: %d channels × %d days = %d requests …", len(channels), days, len(tasks))
+
+    programme_xml: list[str] = []
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+        futures = {
+            pool.submit(_fetch_epg_for_channel, ch, date, token, client_id, ip): (ch, date)
+            for ch, date in tasks
+        }
+        for future in as_completed(futures):
+            result = future.result()
+            if result:
+                programme_xml.append(result)
+
+    logger.info("  EPG: collected %d programme blocks for %s", len(programme_xml), region)
+
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE tv SYSTEM "xmltv.dtd">\n'
+        '<tv generator-info-name="plex-alt-fast-channels" '
+        'generator-info-url="https://github.com">\n'
+        + "".join(channel_xml)
+        + "\n".join(programme_xml) + "\n"
+        + "</tv>\n"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+def parse_args():
+    p = argparse.ArgumentParser(description="Generate Plex free live TV playlists (Spain)")
+    p.add_argument("--regions", nargs="+", default=["es"], help="Region codes (default: es)")
+    p.add_argument("--refresh-channels", action="store_true", help="Ignore cache and re-fetch")
+    p.add_argument("--no-epg", action="store_true", help="Skip EPG generation")
+    p.add_argument("--days", type=int, default=EPG_DAYS, help=f"Days of EPG (default: {EPG_DAYS})")
+    p.add_argument("--repo", default=REPO_RAW_BASE, help="Raw base URL of the repo")
+    return p.parse_args()
+
+
+def main():
+    args = parse_args()
+    cleanup_output_dir()
+
+    channels_by_region = get_channels_for_regions(args.regions, force_refresh=args.refresh_channels)
+    if not channels_by_region:
+        logger.error("No channel data – aborting.")
+        return
+
+    token, client_id = get_anonymous_token("es")
+    if not token:
+        logger.error("Could not obtain an anonymous token – aborting.")
+        return
+
+    for region in args.regions:
+        channels = channels_by_region.get(region)
+        if not channels:
+            logger.warning("No channels for region=%s – skipping.", region)
+            continue
+
+        logger.info("=== %s (%d channels) ===", region.upper(), len(channels))
+
+        m3u = build_m3u(channels, token, region, args.repo)
+        write_playlist(f"plex_{region}.m3u", m3u)
+
+        if not args.no_epg:
+            xml = build_epg(channels, token, client_id, region, days=args.days)
+            write_playlist(f"plex_{region}.xml", xml)
+
+    logger.info("Done – files in ./%s/", OUTPUT_DIR)
+
+
+if __name__ == "__main__":
+    main()
