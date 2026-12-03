@@ -280,7 +280,236 @@ def _fetch_genres(token: str, client_id: str, ip: str) -> dict[str, str]:
         return {}
     finally:
         session.close()
-
-
 def _fetch_channels_for_genre(genre_slug: str, token: str, client_id: str, ip: str) -> list[dict]:
+    url     = f"https://plex.tv{genre_slug}"
+    headers = {**BASE_HEADERS, "X-Forwarded-For": ip}
+    params  = {**BASE_PARAMS, "X-Plex-Token": token, "X-Plex-Client-Identifier": client_id}
+    session = _make_session()
+    try:
+        resp = session.get(url, headers=headers, params=params, timeout=REQUEST_TIMEOUT)
+        if resp.status_code != 200:
+            return []
+        raw = resp.json().get("MediaContainer", {}).get("Channel", [])
+        results = []
+        for ch in raw:
+            if any(m.get("drm") for m in ch.get("Media", [])):
+                continue
+            keys = [p["key"] for m in ch.get("Media", []) for p in m.get("Part", [])]
+            results.append({
+                "id":       ch.get("id", ""),
+                "slug":     ch.get("slug", ""),
+                "gridKey":  ch.get("gridKey", ""),
+                "name":     ch.get("title", ""),
+                "logo":     ch.get("thumb", ""),
+                "callSign": ch.get("callSign", ""),
+                "key":      keys[0] if keys else "",
+                "genres":   [],
+            })
+        return results
+    except Exception as exc:
+        logger.warning("Channel fetch error (genre=%s): %s", genre_slug, exc)
+        return []
+    finally:
+        session.close()
 
+
+def fetch_channels_from_api(token: str, client_id: str, region: str) -> dict[str, dict]:
+    ip     = GEO_IPS.get(region, GEO_IPS["es"])
+    genres = _fetch_genres(token, client_id, ip)
+
+    if not genres:
+        genres = {"all": "All", "news": "News", "sports": "Sports", "movies": "Movies"}
+
+    channels: dict[str, dict] = {}
+    for slug, title in genres.items():
+        for ch in _fetch_channels_for_genre(slug, token, client_id, ip):
+            gk = ch["gridKey"]
+            if gk not in channels:
+                channels[gk] = {**ch, "genres": [title], "region": region}
+            else:
+                if title not in channels[gk]["genres"]:
+                    channels[gk]["genres"].append(title)
+        time.sleep(0.2)
+
+    logger.info("  Region %s → %d unique channels", region, len(channels))
+    return channels
+
+
+def get_channels_for_regions(regions: list[str], force_refresh: bool = False) -> dict[str, dict]:
+    if not force_refresh and _cache_is_fresh():
+        cached = load_channels_cache()
+        if cached and "es" in cached:
+            logger.info("Serving Spain (es) from channels.json cache.")
+            return {"es": cached["es"]}
+
+    if force_refresh:
+        logger.info("--refresh-channels: ignoring cache, fetching Spain (es).")
+    else:
+        logger.info("channels.json is stale or missing – fetching Spain (es).")
+
+    channels_by_region = {}
+    for region in regions:
+        logger.info("Fetching channel list for region=%s …", region)
+        token, client_id = get_anonymous_token(region)
+        if not token:
+            logger.error("  Skipping %s – could not get token", region)
+            continue
+        chs = fetch_channels_from_api(token, client_id, region)
+        if chs:
+            channels_by_region[region] = chs
+
+    if channels_by_region:
+        save_channels_cache(channels_by_region)
+
+    return channels_by_region
+
+
+# ---------------------------------------------------------------------------
+# M3U generation
+# ---------------------------------------------------------------------------
+
+def build_m3u(channels: dict[str, dict], token: str, region: str, repo_raw_base: str) -> str:
+    epg_url = f"{repo_raw_base}/playlists/plex_{region}.xml.gz"
+    lines = [f'#EXTM3U url-tvg="{epg_url}"\n']
+
+    for gk, ch in sorted(channels.items(), key=lambda x: x[1].get("name", "").lower()):
+        name     = _sanitize(ch.get("name", gk))
+        logo     = ch.get("logo", "")
+        genres   = ch.get("genres", [])
+        group    = genres[0] if genres else REGION_NAMES.get(region, region.upper())
+        plex_key = ch.get("key", "")
+
+        if not plex_key:
+            continue
+
+        stream_url = f"https://plex.tv{plex_key}?X-Plex-Token={token}"
+
+        extinf = (
+            f'#EXTINF:-1 '
+            f'channel-id="plex-{gk}" '
+            f'tvg-id="{gk}" '
+            f'tvg-name="{name.replace(chr(34), chr(39))}" '
+            f'tvg-logo="{logo}" '
+            f'group-title="{group.replace(chr(34), chr(39))}",{name}\n'
+        )
+        lines.append(extinf)
+        lines.append(stream_url + "\n")
+
+    return "".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# EPG / XMLTV generation
+# ---------------------------------------------------------------------------
+
+def _parse_video_to_programme(video, grid_key: str) -> str | None:
+    video_type = video.attrib.get("type", "").lower()
+    genres = [escape(_sanitize(g.attrib.get("tag", ""))) for g in video.findall("Genre")]
+
+    if video_type == "movie":
+        raw_title = _sanitize(video.attrib.get("title", ""))
+        year      = video.attrib.get("year", "")
+        title     = escape(f"{raw_title} ({year})" if year else raw_title) if "news" not in [g.lower() for g in genres] else escape(raw_title)
+        subtitle, season, episode, art = None, None, None, None
+    else:
+        title    = escape(_sanitize(video.attrib.get("grandparentTitle", video.attrib.get("title", "Unknown"))))
+        subtitle = escape(_sanitize(video.attrib.get("title", "")))
+        season   = video.attrib.get("parentIndex")
+        episode  = video.attrib.get("index")
+        art      = escape(video.attrib.get("grandparentArt", video.attrib.get("art", "")))
+
+    desc           = escape(_sanitize(video.attrib.get("summary", "")))
+    content_rating = escape(video.attrib.get("contentRating", ""))
+    orig_date      = video.attrib.get("originallyAvailableAt", "")
+
+    programmes = []
+    for media in video.findall("Media"):
+        begins_at = media.get("beginsAt")
+        ends_at   = media.get("endsAt")
+        if not begins_at or not ends_at:
+            continue
+        try:
+            start = datetime.fromtimestamp(int(begins_at), tz=timezone.utc).strftime("%Y%m%d%H%M%S +0000")
+            stop  = datetime.fromtimestamp(int(ends_at),   tz=timezone.utc).strftime("%Y%m%d%H%M%S +0000")
+        except (ValueError, OSError):
+            continue
+
+        p  = f'<programme start="{start}" stop="{stop}" channel="{grid_key}">'
+        p += f'<title lang="es">{title}</title>'
+        if subtitle:
+            p += f'<sub-title lang="es">{subtitle}</sub-title>'
+        if desc:
+            p += f'<desc lang="es">{desc}</desc>'
+        for genre in genres:
+            p += f'<category lang="es">{genre}</category>'
+        if art:
+            p += f'<icon src="{art}" />'
+        if orig_date:
+            p += f'<date>{orig_date[:10].replace("-", "")}</date>'
+        if season and episode:
+            p += f'<episode-num system="onscreen">S{season}E{episode}</episode-num>'
+            p += f'<episode-num system="xmltv_ns">{int(season)-1}.{int(episode)-1}.</episode-num>'
+        elif episode:
+            p += f'<episode-num system="onscreen">E{episode}</episode-num>'
+        if content_rating:
+            p += f'<rating><value>{content_rating}</value></rating>'
+        p += '</programme>'
+        programmes.append(p)
+
+    return "\n".join(programmes) if programmes else None
+
+
+def _parse_video_from_json(video: dict, grid_key: str) -> str | None:
+    video_type = video.get("type", "").lower()
+    genres     = [escape(_sanitize(g.get("tag", ""))) for g in video.get("Genre", [])]
+
+    if video_type == "movie":
+        raw_title = _sanitize(video.get("title", ""))
+        year      = video.get("year", "")
+        is_news   = any(g.lower() == "news" for g in genres)
+        title     = escape(f"{raw_title} ({year})" if year and not is_news else raw_title)
+        subtitle, season, episode, art = None, None, None, None
+    else:
+        title    = escape(_sanitize(video.get("grandparentTitle", video.get("title", "Unknown"))))
+        subtitle = escape(_sanitize(video.get("title", "")))
+        season   = video.get("parentIndex")
+        episode  = video.get("index")
+        art      = escape(video.get("grandparentArt", video.get("art", "")))
+
+    desc           = escape(_sanitize(video.get("summary", "")))
+    content_rating = escape(video.get("contentRating", ""))
+    orig_date      = video.get("originallyAvailableAt", "")
+
+    programmes = []
+    for media in video.get("Media", []):
+        begins_at = media.get("beginsAt")
+        ends_at   = media.get("endsAt")
+        if not begins_at or not ends_at:
+            continue
+        try:
+            start = datetime.fromtimestamp(int(begins_at), tz=timezone.utc).strftime("%Y%m%d%H%M%S +0000")
+            stop  = datetime.fromtimestamp(int(ends_at),   tz=timezone.utc).strftime("%Y%m%d%H%M%S +0000")
+        except (ValueError, OSError):
+            continue
+
+        p  = f'<programme start="{start}" stop="{stop}" channel="{grid_key}">'
+        p += f'<title lang="es">{title}</title>'
+        if subtitle:
+            p += f'<sub-title lang="es">{subtitle}</sub-title>'
+        if desc:
+            p += f'<desc lang="es">{desc}</desc>'
+        for genre in genres:
+            p += f'<category lang="es">{genre}</category>'
+        if art:
+            p += f'<icon src="{art}" />'
+        if orig_date:
+            p += f'<date>{orig_date[:10].replace("-", "")}</date>'
+        if season and episode:
+            p += f'<episode-num system="onscreen">S{season}E{episode}</episode-num>'
+            try:
+                p += f'<episode-num system="xmltv_ns">{int(season)-1}.{int(episode)-1}.</episode-num>'
+            except (ValueError, TypeError):
+                pass
+        elif episode:
+            p += f'<episode-num system="onscreen">E{episode}</episode-num>'
+        if content_rating:
