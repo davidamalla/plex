@@ -76,11 +76,13 @@ jobs:
           echo "Running: $CMD"
 
       - name: Generate playlists & EPG
-        run: |
-          curl -sL https://githubusercontent.com -o generate.py
-          sed -i 's|BuddyChewChew/plex-alt-fast-channels/main|davidamalla/plex/main|g' generate.py
+       run: |
+          git clone --depth 1 https://github.com temp_repo
+          sed 's|BuddyChewChew/plex-alt-fast-channels/main|davidamalla/plex/main|g' temp_repo/generate.py > generate.py
+          rm -rf temp_repo
           ${{ steps.cmd.outputs.cmd }}
           rm -f playlists/plex_all.*
+
 
       - name: Commit & push
         run: |
