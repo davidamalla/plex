@@ -48,7 +48,7 @@ REGION_NAMES = {
 
 BASE_HEADERS = {
     "Accept":              "application/json, text/plain, */*",
-    "Accept-Language":     "es-ES,es;q=0.9,en;q=0.8",
+    "Accept-Language":     "en",
     "Connection":          "keep-alive",
     "Origin":              "https://plex.tv",
     "Referer":             "https://plex.tv/",
@@ -76,7 +76,7 @@ BASE_PARAMS = {
     "X-Plex-Device-Screen-Resolution": "1920x1080",
     "X-Plex-Provider-Version":         "7.2",
     "X-Plex-Text-Format":              "plain",
-    "X-Plex-Language":                 "es",
+    "X-Plex-Language":                 "en",
 }
 
 # ---------------------------------------------------------------------------
@@ -280,3 +280,6 @@ def _fetch_genres(token: str, client_id: str, ip: str) -> dict[str, str]:
         return {}
     finally:
         session.close()
+
+
+def _fetch_channels_for_genre(genre_slug: str, token: str, client_id: str, ip: str) -> list[dict]:
