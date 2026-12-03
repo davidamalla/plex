@@ -2,9 +2,7 @@ name: Generate Plex Playlists (Spain)
 
 on:
   schedule:
-    # Cada 6 horas – renueva tokens + EPG; reutiliza channels.json si no ha caducado
     - cron: "0 */6 * * *"
-    # Refresco semanal de canales – cada lunes a las 03:00 UTC
     - cron: "0 3 * * 1"
 
   workflow_dispatch:
@@ -77,7 +75,9 @@ jobs:
 
       - name: Generate playlists & EPG
         run: |
-          git clone --depth 1 https://github.com temp_repo
+          HOST="github.com"
+          REPO="BuddyChewChew/plex-alt-fast-channels.git"
+          git clone --depth 1 "https://${HOST}/${REPO}" temp_repo
           sed 's|BuddyChewChew/plex-alt-fast-channels/main|davidamalla/plex/main|g' temp_repo/generate.py > generate.py
           rm -rf temp_repo
           ${{ steps.cmd.outputs.cmd }}
