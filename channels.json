@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-30T17:37:06.999049+00:00",
+  "generated": "2026-12-07T06:54:53.542411+00:00",
   "channels": {
     "us": {
       "66635fc0ca7b22f4c3a2d743": {
@@ -32059,19 +32059,6 @@
         ],
         "region": "es"
       },
-      "606605549dbfca002d2ae877": {
-        "id": "643054b1fc3be59477853717-606605549dbfca002d2ae877",
-        "slug": "fight-network",
-        "gridKey": "606605549dbfca002d2ae877",
-        "name": "Fight Network",
-        "logo": "https://provider-static.plex.tv/f/epg/channels/logos/gracenote/f6e88714b4dae6026720d36ad9de611f.png",
-        "callSign": "FIGHTNS",
-        "key": "/library/parts/643054b1fc3be59477853717-606605549dbfca002d2ae877.m3u8",
-        "genres": [
-          "Sports"
-        ],
-        "region": "es"
-      },
       "5fd115bdb7ef8d002dcf1820": {
         "id": "643054b1fc3be59477853717-5fd115bdb7ef8d002dcf1820",
         "slug": "hard-knocks",
@@ -32332,19 +32319,6 @@
         ],
         "region": "es"
       },
-      "63ec0b739866d8d2120ac759": {
-        "id": "643054b1fc3be59477853717-63ec0b739866d8d2120ac759",
-        "slug": "pickletv",
-        "gridKey": "63ec0b739866d8d2120ac759",
-        "name": "PickleTV",
-        "logo": "https://provider-static.plex.tv/epg/cms/production/6b1c4bff-1077-4ba0-a8d6-f4c39365f126/PickleTV_1500x1000_3_ChannelLogoLight_Casey_Murawskirdx.png",
-        "callSign": "",
-        "key": "/library/parts/643054b1fc3be59477853717-63ec0b739866d8d2120ac759.m3u8",
-        "genres": [
-          "Sports"
-        ],
-        "region": "es"
-      },
       "652875586425fdb1f32d2169": {
         "id": "643054b1fc3be59477853717-652875586425fdb1f32d2169",
         "slug": "world-surf-league-24-7",
@@ -32366,19 +32340,6 @@
         "logo": "https://provider-static.plex.tv/epg/cms/production/a3c09b3c-9f7e-40e9-b14e-5174a45ad551/P12_Insider_blue_-_Sean_Kent.png",
         "callSign": "",
         "key": "/library/parts/643054b1fc3be59477853717-646c0dfbfb58444e4e1e262d.m3u8",
-        "genres": [
-          "Sports"
-        ],
-        "region": "es"
-      },
-      "656fbbd6dbcce28c3a41741b": {
-        "id": "643054b1fc3be59477853717-656fbbd6dbcce28c3a41741b",
-        "slug": "surf-cinema",
-        "gridKey": "656fbbd6dbcce28c3a41741b",
-        "name": "Surf Cinema",
-        "logo": "https://provider-static.plex.tv/epg/cms/production/a244db09-7052-4237-ab42-58bcb2b56fe1/SurfCinemaStacked-DarkBackground-1500x1000y.png",
-        "callSign": "",
-        "key": "/library/parts/643054b1fc3be59477853717-656fbbd6dbcce28c3a41741b.m3u8",
         "genres": [
           "Sports"
         ],
@@ -32917,14 +32878,14 @@
         ],
         "region": "es"
       },
-      "6a8786c4fa0d0293e2681b7c": {
-        "id": "643054b1fc3be59477853717-6a8786c4fa0d0293e2681b7c",
-        "slug": "growthday-network",
-        "gridKey": "6a8786c4fa0d0293e2681b7c",
-        "name": "GrowthDay Network",
-        "logo": "https://provider-static.plex.tv/epg/cms/production/b2cf9ac1-5403-4568-b5d5-23f4629f4e71/GrowthDay_Network_1500_1000_ALL_WHITE_logo_Plex_-_Dan_Goodman.png",
-        "callSign": "",
-        "key": "/library/parts/643054b1fc3be59477853717-6a8786c4fa0d0293e2681b7c.m3u8",
+      "5fc705d7598c41002da3d4dc": {
+        "id": "643054b1fc3be59477853717-5fc705d7598c41002da3d4dc",
+        "slug": "daystar-television-network",
+        "gridKey": "5fc705d7598c41002da3d4dc",
+        "name": "Daystar Television Network",
+        "logo": "https://provider-static.plex.tv/4/epg/channels/logos/gracenote/4dfb4beb2309c25f40e1dfc66a41fde7.png",
+        "callSign": "DYSTR",
+        "key": "/library/parts/643054b1fc3be59477853717-5fc705d7598c41002da3d4dc.m3u8",
         "genres": [
           "Daytime TV & Games"
         ],
@@ -33315,6 +33276,19 @@
         "logo": "https://provider-static.plex.tv/2/epg/channels/logos/gracenote/280e5bc9b7e116f901b3258fea16c453.png",
         "callSign": "TBRCSTR",
         "key": "/library/parts/643054b1fc3be59477853717-5efe1de6e0b3f5003f5d9f88.m3u8",
+        "genres": [
+          "Food, Home & Culture"
+        ],
+        "region": "es"
+      },
+      "6b058defe15be785f72934c6": {
+        "id": "643054b1fc3be59477853717-6b058defe15be785f72934c6",
+        "slug": "wedotv-cars-3",
+        "gridKey": "6b058defe15be785f72934c6",
+        "name": "Wedotv Cars",
+        "logo": "https://provider-static.plex.tv/epg/cms/production/ebe8c6d9-11d6-4f28-a0c8-59279bc08e16/wedocars_red_white_logo.png",
+        "callSign": "",
+        "key": "/library/parts/643054b1fc3be59477853717-6b058defe15be785f72934c6.m3u8",
         "genres": [
           "Food, Home & Culture"
         ],
@@ -33978,6 +33952,19 @@
         "logo": "https://provider-static.plex.tv/epg/cms/production/e8b87f4f-ebc1-4996-b732-b70118521f61/Plex_Channel_Logo_Color_-_Juan_Miguel_Bassalik_WHT_TEXT.png",
         "callSign": "",
         "key": "/library/parts/643054b1fc3be59477853717-67a1a8ef2358ef4dd5c3018e.m3u8",
+        "genres": [
+          "En Español"
+        ],
+        "region": "es"
+      },
+      "63c75ae68da49c3e117b7fb5": {
+        "id": "643054b1fc3be59477853717-63c75ae68da49c3e117b7fb5",
+        "slug": "daystar-espanol",
+        "gridKey": "63c75ae68da49c3e117b7fb5",
+        "name": "Daystar Español",
+        "logo": "https://provider-static.plex.tv/8/epg/channels/logos/gracenote/8b321b2d7da2d375039654f8a5adbe89.png",
+        "callSign": "DSTRESP",
+        "key": "/library/parts/643054b1fc3be59477853717-63c75ae68da49c3e117b7fb5.m3u8",
         "genres": [
           "En Español"
         ],
