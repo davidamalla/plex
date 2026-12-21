@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-14T18:23:01.123206+00:00",
+  "generated": "2026-12-21T04:36:41.610553+00:00",
   "channels": {
     "us": {
       "66635fc0ca7b22f4c3a2d743": {
@@ -32571,7 +32571,7 @@
         "slug": "21-jump-street-2",
         "gridKey": "66f6b947515e742745f5ca34",
         "name": "21 Jump Street",
-        "logo": "https://provider-static.plex.tv/epg/cms/production/a93dc428-87b4-49ce-834c-94bcad531802/21JS_Logo_Dark.png",
+        "logo": "https://provider-static.plex.tv/epg/cms/production/7a60363f-4707-487b-b23c-8bdd105a3319/21JS_Logo_DarkColor.png",
         "callSign": "",
         "key": "/library/parts/643054b1fc3be59477853717-66f6b947515e742745f5ca34.m3u8",
         "genres": [
